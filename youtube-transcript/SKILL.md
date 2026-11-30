@@ -1,6 +1,6 @@
 ---
 name: "youtube-transcript"
-description: "Transcribes the videos in the user's private YouTube \"to transcribe\" playlist and saves each one as an Obsidian note under Outputs/Transcripts/, then removes the video from the playlist. Uses youtube-transcript-api first and falls back to the Supadata API, writes frontmatter (url, date, channel) plus a Claude-generated bullet Summary and the Full Transcript, and logs failures to the shared error log. Use this skill whenever asked to transcribe a YouTube playlist, generate transcripts from YouTube, sync playlist videos to Obsidian, \"transcribe my videos\", \"run the transcript skill\", \"grab transcripts for my playlist\", or \"turn my YouTube playlist into notes\". Also triggers on phrases like \"process the transcribe playlist\" or \"make notes from my YouTube videos\". NOTE: This skill must be run in Cowork. If run in Claude.ai or Claude Code, remind the user to use Cowork instead.\n"
+description: "Transcribes the videos in the user's private YouTube \"to transcribe\" playlist and saves each one as an Obsidian note under Outputs/Transcripts/, then removes the video from the playlist. Uses youtube-transcript-api first and falls back to the Supadata API, writes frontmatter (url, date, channel) plus a Claude-generated bullet Summary and the Full Transcript, and logs failures to the shared error log. Use this skill whenever asked to transcribe a YouTube playlist, generate transcripts from YouTube, sync playlist videos to Obsidian, \"transcribe my videos\", \"run the transcript skill\", \"grab transcripts for my playlist\", or \"turn my YouTube playlist into notes\". Also triggers on phrases like \"process the transcribe playlist\" or \"make notes from my YouTube videos\". NOTE: This skill must be run in Cowork. If run in Claude.ai or Claude Code, remind the user to use Cowork instead."
 ---
 
 # YouTube Playlist → Obsidian Transcripts
@@ -87,7 +87,7 @@ The vault path comes from `shared-env` — source it rather than hardcoding eith
 a session id. `env.sh` resolves the Mac path first and falls back to the sandbox mount:
 
 ```bash
-SKILLS_ROOT="$(ls -d /mnt/skills/user 2>/dev/null || ls -d /sessions/*/mnt/.claude/skills 2>/dev/null | head -1)"
+SKILLS_ROOT="$(for d in /mnt/skills/user ~/.claude/skills/synced/* /sessions/*/mnt/.claude/skills ~/.claude/skills; do [ -f "$d/shared-env/SKILL.md" ] && { echo "$d"; break; }; done)"
 . "$SKILLS_ROOT/shared-env/scripts/env.sh"
 
 VAULT="$OBSIDIAN_VAULT"

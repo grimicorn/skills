@@ -1,6 +1,6 @@
 ---
 name: "skill-fixer"
-description: "Applies the fixes from a Skill Librarian audit to the user's skill library, but only the rows he has explicitly approved. Reads `Skill Audit.md` from the Obsidian vault, works the findings whose `status` cell says `apply`, edits copies of the affected skills in a throwaway shadow library, re-runs the deterministic layers there (`skill-guard`, `skill-scanner`, the block-anchor scan), and hands back one installable `.skill` file per fixed skill. Never needs write access to the live library. Use whenever asked to \"fix the audit findings\", \"apply the skill audit\", \"implement the librarian's fixes\", \"run the skill fixer\", \"work the audit\", \"fix my skills\", or \"apply the approved audit rows\". Also triggers on \"action the skill audit\", \"clean up what the librarian found\", \"do the skill fixes\", or \"apply my reviewed audit\". Attended only — it never picks which findings to apply, and it never touches a row the user has not marked. The read-only counterpart that produces the report is `skill-librarian`.\n"
+description: "Applies the fixes from a Skill Librarian audit to the user's skill library, but only the rows he has explicitly approved."
 ---
 
 # Skill Fixer
@@ -73,7 +73,7 @@ There are two possible layouts and they are **not** interchangeable:
 Detect it:
 
 ```bash
-SKILLS_ROOT="$(ls -d /mnt/skills/user 2>/dev/null || ls -d /sessions/*/mnt/.claude/skills 2>/dev/null | head -1)"
+SKILLS_ROOT="$(for d in /mnt/skills/user ~/.claude/skills/synced/* /sessions/*/mnt/.claude/skills ~/.claude/skills; do [ -f "$d/shared-env/SKILL.md" ] && { echo "$d"; break; }; done)"
 . "$SKILLS_ROOT/shared-env/scripts/env.sh"
 ls -d /sessions/*/mnt/Claude 2>/dev/null || test -d "$OBSIDIAN_VAULT_MAC" && echo "vault visible to bash" || echo "device bridge required"
 ```
@@ -103,7 +103,7 @@ staged in, worked on locally, and committed back:
 Find a readable copy of the installed skills. It is a **source**, never a target:
 
 ```bash
-for CAND in /mnt/skills/user ~/.claude/skills/synced ~/.claude/skills \
+for CAND in /mnt/skills/user ~/.claude/skills/synced/* ~/.claude/skills \
             $(ls -d /sessions/*/mnt/.claude/skills 2>/dev/null); do
   [ -f "$CAND/shared-env/SKILL.md" ] && { echo "SOURCE $CAND"; break; }
 done

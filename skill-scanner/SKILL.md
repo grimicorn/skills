@@ -1,16 +1,6 @@
 ---
 name: "skill-scanner"
-description: >
-  Statically scans a skill (or a whole skill library) for malicious or footgun patterns using a
-  deterministic Python script — NOT an LLM judgement — so a hostile skill can't talk its way past
-  the check. Catches hidden/bidi unicode, obfuscated eval/exec, credential-file exfil shape,
-  agent-config/persistence writes, cross-skill writes, dynamic shell, curl|sh, and
-  instruction-smuggling phrasing. Use this skill whenever asked to "scan a skill", "check a skill
-  for malware", "is this skill safe", "security-check this skill", "audit a skill for malicious
-  code", "scan my skills", or before installing/trusting a third-party skill. Also triggers on
-  "check this skill for prompt injection", "static scan the skill library", "vet this skill", or
-  "run the skill scanner". It only flags and reports — it never edits or quarantines anything.
-  Runs anywhere Python runs (Cowork, Claude Code, or a plain shell); it is not Cowork-only.
+description: "Statically scans a skill (or a whole skill library) for malicious or footgun patterns using a deterministic Python script — NOT an LLM judgement — so a hostile skill can't talk its way past the check. Catches hidden/bidi unicode, obfuscated eval/exec, credential-file exfil shape, agent-config/persistence writes, cross-skill writes, dynamic shell, curl|sh, and instruction-smuggling phrasing. Use this skill whenever asked to \"scan a skill\", \"check a skill for malware\", \"is this skill safe\", \"security-check this skill\", \"audit a skill for malicious code\", \"scan my skills\", or before installing/trusting a third-party skill. Also triggers on \"check this skill for prompt injection\", \"static scan the skill library\", \"vet this skill\", or \"run the skill scanner\". It only flags and reports — it never edits or quarantines anything. Runs anywhere Python runs (Cowork, Claude Code, or a plain shell); it is not Cowork-only.\n"
 ---
 
 # Skill Scanner
