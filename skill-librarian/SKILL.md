@@ -1,6 +1,6 @@
 ---
 name: "skill-librarian"
-description: "Audits the user's Cowork/Claude skill library for convention drift, duplication, broken cross-references, constant drift, and prompt-injection hardening, then writes a ranked findings report to the Obsidian vault and summarizes in chat. Runs the deterministic `skill-scanner` for malicious/footgun patterns, plus a deterministic check for broken Obsidian block anchors (content jammed under an anchor silently empties every `![[file#^anchor]]` embed) across skill templates and the vault. Use whenever asked to \"audit my skills\", \"check the skill library\", \"lint my skills\", \"review my skill library\", \"run the skill librarian\", \"check for broken skill references\", \"find skills that should use the shared libs\", or \"check my skills for prompt injection\". Also triggers on \"are my skills DRY\", \"what's drifting in my skills\", \"are my skills injection-safe\", \"clean up my skill library\", \"why is my embed empty\", \"my Overview embeds are blank\", or \"check my block anchors\". Only flags and recommends; never edits skills."
+description: "Audits the user's Cowork/Claude skill library for convention drift, duplication, broken cross-references, constant drift, and prompt-injection hardening, then writes a ranked findings report to the Obsidian vault and summarizes in chat."
 ---
 
 # Skill Librarian
@@ -35,10 +35,40 @@ Before anything else:
 Resolve the library root, in this order, and report which one was used:
 
 1. A path the user explicitly passed.
-2. The `SKILLS_ROOT` expression from `shared-env`, which tries `/mnt/skills/user` first, then
-   `/sessions/*/mnt/.claude/skills`:
-   `SKILLS_ROOT="$(ls -d /mnt/skills/user 2>/dev/null || ls -d /sessions/*/mnt/.claude/skills 2>/dev/null | head -1)"`
-3. `~/.claude/skills` if it exists.
+2. The `SKILLS_ROOT` expression from `shared-env`. It takes the first of `/mnt/skills/user`,
+   `~/.claude/skills/synced/*` (cloud and scheduled sessions), `/sessions/*/mnt/.claude/skills`,
+   and `~/.claude/skills` that actually contains `shared-env/SKILL.md`, so a mount holding only
+   Anthropic's skills is skipped:
+   `SKILLS_ROOT="$(for d in /mnt/skills/user ~/.claude/skills/synced/* /sessions/*/mnt/.claude/skills ~/.claude/skills; do [ -f "$d/shared-env/SKILL.md" ] && { echo "$d"; break; }; done)"`
+
+Run this in the **cloud** `Bash` tool, not `device_bash`: the Mac's skill mount doesn't hold the
+library. Only the vault writes go through the device bridge. Never fall back to cloning
+the private skills mirror or any other repo; that mirror can lag the account, and the
+vault token can't reach it anyway.
+
+**Synced roots hold Anthropic's skills too.** If the resolved root has a `manifest.json`, audit
+only the user's skills: entries with `source: plugin`, minus `schedule`, `setup-cowork`, and
+`consolidate-memory`. Point the scanner and guard at a filtered copy so their findings and the
+skill count cover the same set:
+
+```bash
+AUDIT_ROOT="$SKILLS_ROOT"
+if [ -f "$SKILLS_ROOT/manifest.json" ]; then
+  AUDIT_ROOT=/tmp/librarian-root; rm -rf "$AUDIT_ROOT"; mkdir -p "$AUDIT_ROOT"
+  python3 - "$SKILLS_ROOT" "$AUDIT_ROOT" <<'EOF'
+import json, os, sys
+root, out = sys.argv[1], sys.argv[2]
+skip = {'schedule', 'setup-cowork', 'consolidate-memory'}
+for s in json.load(open(os.path.join(root, 'manifest.json')))['skills']:
+    if s.get('source') == 'plugin' and s['name'] not in skip and os.path.isdir(os.path.join(root, s['name'])):
+        os.symlink(os.path.join(root, s['name']), os.path.join(out, s['name']))
+EOF
+fi
+echo "audit root: $AUDIT_ROOT ($(ls "$AUDIT_ROOT" | wc -l) skills)"
+```
+
+Use `$AUDIT_ROOT` as the "resolved library root" everywhere below. Script lookups such as
+`<root>/skill-scanner/scripts/scan.py` still resolve through it.
 
 If none resolve, ask the user where their skills live and stop. List the immediate
 subdirectories found so the user can confirm the right root before the audit runs.

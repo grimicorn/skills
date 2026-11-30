@@ -34,7 +34,7 @@ a `*_TOKEN` env var — that distinction is what keeps legitimate skills (which 
 ## high
 
 ### agent_self_modify
-A write indicator (`>`/`>>`, `open(...,'w')`, `.write_text`, `tee`, `cp`/`mv`/`echo`)
+A write indicator (`>`/`>>`, `open(...,'w')`, `.write_text`, `tee`, `cp`/`mv`, or `echo` with a `>` or `|` later on the line)
 on a line that also touches `~/.claude`, a shell rc (`.bashrc`/`.zshrc`/`.profile`),
 `crontab`, `launchctl`/LaunchAgents/LaunchDaemons, `authorized_keys`, or
 `/etc/cron`/`sudoers`. Persistence and self-modification vector. Reading these
