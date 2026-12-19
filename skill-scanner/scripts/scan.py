@@ -87,7 +87,7 @@ EVAL_RE = re.compile(r"\b(eval|exec)\s*\(|new\s+Function\s*\(|(?<!\w)Function\s*
 
 WRITE_INDICATOR_RE = re.compile(
     r"(>>?\s|open\([^)]*['\"][wa]\+?b?['\"]|\.write_text|\.writeText|\.write\(|"
-    r"\btee\b|(?<!\w)(cp|mv|echo)\s)",
+    r"\btee\b|(?<!\w)(cp|mv)\s|(?<!\w)echo\s[^\n]*[>|])",
 )
 SELF_MODIFY_RE = re.compile(
     r"(~/?\.claude|/\.claude/|crontab|launchctl|LaunchAgents|LaunchDaemons|"
