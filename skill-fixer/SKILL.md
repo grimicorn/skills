@@ -1,6 +1,6 @@
 ---
 name: "skill-fixer"
-description: "Applies the fixes from a Skill Librarian audit to the user's skill library, but only the rows he has explicitly approved. Reads `Skill Audit.md` from the Obsidian vault, works the findings whose `status` cell says `apply`, edits copies of the affected skills in a throwaway shadow library, re-runs the deterministic layers there (`skill-guard`, `skill-scanner`, the block-anchor scan), and hands back one installable `.skill` file per fixed skill. Never needs write access to the live library. Use whenever asked to \"fix the audit findings\", \"apply the skill audit\", \"implement the librarian's fixes\", \"run the skill fixer\", \"work the audit\", \"fix my skills\", or \"apply the approved audit rows\". Also triggers on \"action the skill audit\", \"clean up what the librarian found\", \"do the skill fixes\", or \"apply my reviewed audit\". Attended only — it never picks which findings to apply, and it never touches a row the user has not marked. The read-only counterpart that produces the report is `skill-librarian`.\n"
+description: "Applies the fixes from a Skill Librarian audit to the user's skill library, but only the rows he has explicitly approved."
 ---
 
 # Skill Fixer
@@ -73,7 +73,7 @@ There are two possible layouts and they are **not** interchangeable:
 Detect it:
 
 ```bash
-SKILLS_ROOT="$(ls -d /mnt/skills/user 2>/dev/null || ls -d /sessions/*/mnt/.claude/skills 2>/dev/null | head -1)"
+SKILLS_ROOT="$(for d in /mnt/skills/user ~/.claude/skills/synced/* /sessions/*/mnt/.remote-plugins/*/skills /sessions/*/mnt/.claude/skills ~/.claude/skills; do [ -f "$d/shared-env/SKILL.md" ] && { echo "$d"; break; }; done)"
 . "$SKILLS_ROOT/shared-env/scripts/env.sh"
 ls -d /sessions/*/mnt/Claude 2>/dev/null || test -d "$OBSIDIAN_VAULT_MAC" && echo "vault visible to bash" || echo "device bridge required"
 ```
@@ -103,11 +103,30 @@ staged in, worked on locally, and committed back:
 Find a readable copy of the installed skills. It is a **source**, never a target:
 
 ```bash
-for CAND in /mnt/skills/user ~/.claude/skills/synced ~/.claude/skills \
-            $(ls -d /sessions/*/mnt/.claude/skills 2>/dev/null); do
+for CAND in /mnt/skills/user ~/.claude/skills/synced/* ~/.claude/skills \
+            $(ls -d /sessions/*/mnt/.remote-plugins/*/skills /sessions/*/mnt/.claude/skills 2>/dev/null); do
   [ -f "$CAND/shared-env/SKILL.md" ] && { echo "SOURCE $CAND"; break; }
 done
 ```
+
+**Cowork desktop (per-plugin layout).** There each skill is installed as its own plugin, so the
+candidate under `/.remote-plugins/<plugin_id>/skills` holds only `shared-env`. When `SOURCE` is
+one of those, build a merged **copy** (`cp -Rp`, keeping mtimes for the staleness check; not symlinks, so the Step 5 `cp -R` gives a real, writable
+shadow) and use it as `SOURCE`:
+
+```bash
+case "$SOURCE" in */.remote-plugins/*/skills)
+  MERGED=/tmp/skill-fixer-source; rm -rf "$MERGED"; mkdir -p "$MERGED"
+  for s in "${SOURCE%/*/skills}"/*/skills/*/ $(ls -d /sessions/*/mnt/.claude/skills/skill-creator/ 2>/dev/null); do
+    s="${s%/}"; n="$(basename "$s")"
+    [ -f "$s/SKILL.md" ] && [ ! -e "$MERGED/$n" ] && cp -Rp "$s" "$MERGED/$n"
+  done
+  chmod -R u+w "$MERGED"; SOURCE="$MERGED" ;;
+esac
+echo "SOURCE $SOURCE ($(ls "$SOURCE" | wc -l) skills)"
+```
+
+The merged copy is still read-only in spirit: it is a source, never a target.
 
 Report which one was used and how many skills it holds. If none resolve, stop and tell the user the
 skill library is not visible from this session.
