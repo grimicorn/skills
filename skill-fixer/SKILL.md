@@ -1,11 +1,11 @@
 ---
 name: "skill-fixer"
-description: "Applies the fixes from a Skill Librarian audit to the user's skill library, but only the rows he has explicitly approved."
+description: "Applies the fixes from a Skill Librarian audit to the user's skill library, but only the rows he has explicitly approved. Use whenever asked to apply the skill audit, apply the audit, run skill-fixer, fix the approved audit rows, or fix my skills. Attended only: never schedule this skill."
 ---
 
 # Skill Fixer
 
-The write half of the audit loop. `skill-librarian` finds and recommends; this skill applies —
+The write half of the audit loop. `skill-librarian` finds and recommends; this skill applies,
 and **only** what the user has approved in the report.
 
 Its output is a set of `.skill` packages, not edits to the live library. It reads the installed
@@ -14,7 +14,7 @@ verifies there, and packages. **It never needs `~/.claude` connected**, which is
 it works in any session, including a cloud one with only the Obsidian vault attached.
 
 The cost of that is one install click per fixed skill. The user chose this trade knowingly (Aug 22,
-2026) — do not "helpfully" switch to in-place editing even if a writable library root happens to
+2026); do not "helpfully" switch to in-place editing even if a writable library root happens to
 be present.
 
 > **Attended only.** Never schedule this skill. It rewrites the skills that every scheduled run
@@ -27,8 +27,11 @@ The audit's `recommended fix` column is prose written by a model. Some rows are 
 some are deliberate non-findings, and some would weaken a control if applied literally. **The
 approval gate is the product; the editing is the easy part.**
 
-So: a finding is worked if and only if its `status` cell reads `apply`. Blank, `skip`, `defer`,
-`done`, `packaged`, `failed` — all mean leave it alone. There is no "apply the rest", no "this one
+So: a finding is worked if and only if its `status` cell reads `apply`, or a shortened form of it
+(`A`, `a`, `app`). The first letter is enough for every status except `done`, which shares its letter:
+`A` apply, `S` skip, `D` defer, `P` packaged, `F` failed, and `do` or `done` for done. Case doesn't
+matter. `parse_audit.py` decides this, never you. Blank, `skip`, `defer`,
+`done`, `packaged`, `failed`: all mean leave it alone. There is no "apply the rest", no "this one
 looks obvious", no inferring intent from the fix text.
 
 ---
@@ -60,14 +63,14 @@ confirm with the user in chat before touching it, no matter what the status cell
 
 ---
 
-## Step 1 — Locate the vault, and know which filesystem you are on
+## Step 1: Locate the vault, and know which filesystem you are on
 
 There are two possible layouts and they are **not** interchangeable:
 
 - **Local Cowork.** The bash sandbox can see the vault directly, at the Mac path or at
   `/sessions/*/mnt/Claude`. Ordinary `bash` works for everything.
 - **Remote cloud session.** `bash` runs in an Anthropic container that **cannot see the device at
-  all** — no `/sessions` mounts, no vault. The vault is reachable only through the device bridge
+  all**: no `/sessions` mounts, no vault. The vault is reachable only through the device bridge
   (`device_bash`, `device_list_dir`, `device_stage_files`, `device_commit_files`).
 
 Detect it:
@@ -83,7 +86,7 @@ folder). If neither works, stop: there is no report to read.
 
 > Note: `shared-env`'s Environment Check returns `other` in a remote cloud session, because it
 > only tests paths visible to container bash. That is a real gap in `shared-env`, but it is not
-> this skill's to fix without an approved audit row. Do not let it abort the run — use the
+> this skill's to fix without an approved audit row. Do not let it abort the run; use the
 > detection above instead.
 
 **Reading and writing the report across the bridge.** When the bridge is required, the report is
@@ -98,7 +101,7 @@ staged in, worked on locally, and committed back:
 
 ---
 
-## Step 2 — Resolve the source library (read-only)
+## Step 2: Resolve the source library (read-only)
 
 Find a readable copy of the installed skills. It is a **source**, never a target:
 
@@ -112,11 +115,14 @@ done
 **Cowork desktop (per-plugin layout).** There each skill is installed as its own plugin, so the
 candidate under `/.remote-plugins/<plugin_id>/skills` holds only `shared-env`. When `SOURCE` is
 one of those, build a merged **copy** (`cp -Rp`, keeping mtimes for the staleness check; not symlinks, so the Step 5 `cp -R` gives a real, writable
-shadow) and use it as `SOURCE`:
+shadow) and use it as `SOURCE`. It goes inside this run's own directory, never a fixed `/tmp` path:
+another session's leftover folder can't be deleted, and its old skills would be packaged as if
+they were current. Reuse the same `RUN` in Step 5.
 
 ```bash
+RUN="${RUN:-/tmp/skill-fixer-$(date +%Y%m%d-%H%M%S)}"; mkdir -p "$RUN"
 case "$SOURCE" in */.remote-plugins/*/skills)
-  MERGED=/tmp/skill-fixer-source; rm -rf "$MERGED"; mkdir -p "$MERGED"
+  MERGED="$RUN/source"; mkdir "$MERGED" || { echo "$MERGED already exists, stopping"; exit 1; }
   for s in "${SOURCE%/*/skills}"/*/skills/*/ $(ls -d /sessions/*/mnt/.claude/skills/skill-creator/ 2>/dev/null); do
     s="${s%/}"; n="$(basename "$s")"
     [ -f "$s/SKILL.md" ] && [ ! -e "$MERGED/$n" ] && cp -Rp "$s" "$MERGED/$n"
@@ -145,18 +151,20 @@ whether to continue for that skill.
 
 ---
 
-## Step 3 — Read the report and the approvals
+## Step 3: Read the report and the approvals
 
-Parse the report with the bundled script rather than by eye — which rows are approved must be a
+Parse the report with the bundled script rather than by eye: which rows are approved must be a
 string check, not an interpretation:
 
 ```bash
 python3 "<this skill>/scripts/parse_audit.py" "<local copy of Skill Audit.md>" --list
 ```
 
-It reads the **newest** dated `## <Date> — Audit` section only and prints JSON: `section`,
+It reads the **newest** dated `## <Date> - Audit` section only and prints JSON: `section`,
 `has_status_column`, per-severity `counts`, every `rows` entry (with `id`, `severity`, `status`,
-`skill`, `check`, `detail`, `recommended fix`), and `approved` — the ids whose status is `apply`.
+`skill`, `check`, `detail`, `recommended fix`), `approved` (the ids whose status is `apply` in any form), and `unrecognized` (the
+ids whose cell isn't blank and isn't a status, such as `Y` or `ask me`). Never apply an unrecognized
+row: list them and ask the user what he meant.
 
 **If `has_status_column` is false**, backfill it, commit the report back, and stop so the user can
 review:
@@ -165,8 +173,8 @@ review:
 python3 "<this skill>/scripts/parse_audit.py" "<local copy>" --add-status
 ```
 
-Then list the findings one line each and ask him to mark them (`apply` / `skip` / `defer`).
-**Do not apply anything on the same run that backfills the column** — a blank column is "not
+Then list the findings one line each and ask him to mark them (`A` apply / `S` skip / `D` defer).
+**Do not apply anything on the same run that backfills the column**: a blank column is "not
 reviewed yet", not consent.
 
 **If `approved` is empty**, say so with the row counts, run the Overview refresh (Step 9b), and
@@ -175,7 +183,7 @@ the last run, so the totals can still move. The backfill stop above runs Step 9b
 
 ---
 
-## Step 4 — Turn each approved row into a concrete edit
+## Step 4: Turn each approved row into a concrete edit
 
 For every approved row, before touching a file, state in chat:
 
@@ -191,7 +199,7 @@ Then check the row against these, in order:
    the option that looks easiest.
 
    The cheap resolution is for the user to **rewrite the cell**, not to answer in chat. The cell is
-   the instruction — this skill has no memory of what the librarian originally wrote there, so
+   the instruction; this skill has no memory of what the librarian originally wrote there, so
    whatever it says at read time is what gets applied. So: hold the row, quote the hedging
    phrase, and **propose a concrete replacement for the cell** he can paste over it. A concrete
    cell names one edit, in one line, with no "or".
@@ -200,10 +208,10 @@ Then check the row against these, in order:
 
    - escape any literal `|` as `\|`, or the row gains a column;
    - keep the cell on one line, since a newline ends the row;
-   - edit `recommended fix` only — `skill` is how this skill targets the file and `detail` is the
+   - edit `recommended fix` only: `skill` is how this skill targets the file and `detail` is the
      evidence he'll want when reviewing what changed.
 
-   If he answers in chat instead of editing the cell, that is a valid instruction too — apply it,
+   If he answers in chat instead of editing the cell, that is a valid instruction too; apply it,
    and say in the run report that the row's cell still reads ambiguously, so a later run would
    ask again.
 3. **Cross-skill fix.** The row implies edits in more than one skill (e.g. "match `concert-search`"),
@@ -211,7 +219,7 @@ Then check the row against these, in order:
    so the library converges on one phrasing instead of gaining a third variant. A multi-skill row
    produces one package **per skill**.
 4. **Self-referential fix.** The row's `skill` is `skill-librarian` or `skill-fixer`. Allowed, but
-   call it out — editing the auditor changes what future audits report.
+   call it out: editing the auditor changes what future audits report.
 
 Consult `project_memory_read` for `skill-library-conventions` and `audit-fix-loop` before applying
 anything that touches `shared-env` constants, anchored-table templates, or a name that was
@@ -220,14 +228,14 @@ are recorded there. A row that contradicts a recorded decision goes back to the 
 
 ---
 
-## Step 5 — Build the shadow library and snapshot it
+## Step 5: Build the shadow library and snapshot it
 
 The shadow is a full copy of the source. Copying **everything**, not just the skills being edited,
 is what lets the deterministic layers run library-wide and catch a cross-reference an edit broke.
 
 ```bash
-STAMP="$(date +%Y%m%d-%H%M%S)"
-RUN="/tmp/skill-fixer-$STAMP"
+# Reuse the run directory from Step 2 if one was made there.
+RUN="${RUN:-/tmp/skill-fixer-$(date +%Y%m%d-%H%M%S)}"
 SHADOW="$RUN/shadow"
 mkdir -p "$RUN"
 cp -R "$SOURCE" "$SHADOW"
@@ -254,7 +262,7 @@ restore. To revert one skill mid-run, re-copy it from `$SOURCE`.
 
 ---
 
-## Step 6 — Apply the edits in the shadow
+## Step 6: Apply the edits in the shadow
 
 One skill at a time. After each, print a short diff so the change is visible as it happens:
 
@@ -278,7 +286,7 @@ Editing rules:
 
 ---
 
-## Step 7 — Verify (mandatory, before packaging)
+## Step 7: Verify (mandatory, before packaging)
 
 ```bash
 bash "<this skill>/scripts/verify_library.sh" "$SHADOW" \
@@ -288,10 +296,10 @@ bash "<this skill>/scripts/verify_library.sh" "$SHADOW" \
 
 Three layers, all required:
 
-1. `skill-guard --all` — folder/`name:` parity and bundled-reference integrity. Clean outright.
-2. `skill-scanner` — fails on findings **new since the snapshot**. Carried-over findings are
+1. `skill-guard --all`: folder/`name:` parity and bundled-reference integrity. Clean outright.
+2. `skill-scanner`: fails on findings **new since the snapshot**. Carried-over findings are
    printed as context, not treated as your fault. A genuinely new critical/high/medium fails.
-3. The block-anchor placement scan — every `^anchor` followed by a blank line or EOF. Clean
+3. The block-anchor placement scan: every `^anchor` followed by a blank line or EOF. Clean
    outright.
 
 **If verification fails**, find the edit that caused it and re-copy that skill from `$SOURCE`,
@@ -306,20 +314,20 @@ body reads coherently around the change.
 
 ---
 
-## Step 8 — Guard and package each edited skill
+## Step 8: Guard and package each edited skill
 
 Package **only** the skills that were actually edited. Guard each one first; never call
 `package_skill` directly:
 
 ```bash
 GUARD="$SOURCE/skill-guard/scripts"
-python3 "$GUARD/check_skill.py" "$SHADOW/<skill>"          # must exit 0 — if not, STOP
+python3 "$GUARD/check_skill.py" "$SHADOW/<skill>"          # must exit 0; if not, STOP
 SKILL_CREATOR_DIR="$SOURCE/skill-creator" \
   python3 "$GUARD/package_skill_guarded.py" "$SHADOW/<skill>" /mnt/user-data/outputs
 ```
 
 `package_skill_guarded.py` re-runs the guard on the built archive too, so a packaging-time drop is
-caught. If the guard rejects a folder, **stop for that skill** and report it — do not package it.
+caught. If the guard rejects a folder, **stop for that skill** and report it; do not package it.
 
 Deliver each `.skill` with a **separate** `SendUserFile` call so each gets its own Save Skill
 button, and caption it with the finding it carries. Deliver them in severity order, highest first,
@@ -327,7 +335,7 @@ so if the user installs only some he installs the ones that matter.
 
 ---
 
-## Step 9 — Update the report's status cells
+## Step 9: Update the report's status cells
 
 For each row whose package was built and passed the guard:
 
@@ -340,7 +348,7 @@ Use `--mark failed` for a row that was dropped. Then commit the report back to t
 Step 1.
 
 `packaged` is deliberately **not** `done`: the fix is not live until the user installs the package.
-Say this in the run report, and say it plainly — **if he decides not to install one, he should
+Say this in the run report, and say it plainly: **if he decides not to install one, he should
 set that row back to `apply` or to `skip` himself**, because nothing else will.
 
 **Row ids shift once the file is written.** Re-run `--list` between marks, or collect the ids
@@ -353,7 +361,7 @@ and headings stay exactly as the librarian wrote them and as the user edited the
 
 ---
 
-## Step 9b — Refresh the Overview totals (every run)
+## Step 9b: Refresh the Overview totals (every run)
 
 The report opens with a one-row totals table that the user embeds elsewhere as
 `![[Skill Audit#^overviewTable]]`. Refresh it on **every** run, including the early stops in
@@ -383,7 +391,7 @@ Delete its `.bak-skill-fixer` copy the same way as in Step 9.
 
 ---
 
-## Step 10 — Report
+## Step 10: Report
 
 Keep it short:
 

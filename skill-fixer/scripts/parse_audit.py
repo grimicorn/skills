@@ -7,6 +7,9 @@ owns every read and write of its findings tables so the apply loop never has to
 eyeball markdown. No LLM judgement is involved: which rows are approved is a
 plain string check on a status cell, not an interpretation of the fix text.
 
+Status cells can be shortened, in any case: A = apply, S = skip, D = defer, P = packaged,
+F = failed. `done` shares its D with `defer`, so it needs at least "do". See read_status().
+
 Modes:
   --list          Print the latest run's rows as JSON.
   --add-status    Backfill a `status` column (blank) into the latest run's tables.
@@ -35,6 +38,10 @@ import sys
 SEVERITIES = ("high", "medium", "low")
 VALID_STATUS = ("apply", "skip", "defer", "done", "packaged", "failed", "")
 STATUS_HEADER = "status"
+# Order matters: a bare "d" matches `defer` before `done`. Defer is the safe reading, because
+# it keeps the finding open; `done` would silently count it as clean.
+STATUS_WORDS = ("apply", "skip", "defer", "done", "packaged", "failed")
+STATUS_CELL_RE = re.compile(r"^([A-Za-z]+)\s*(\(.*\))?$")
 
 # Rows in these states count as clean until the next librarian run. `packaged` = built and
 # passed the guard (not yet installed); `done` = live or baselined; `skip` = the user ruled it not
@@ -43,7 +50,7 @@ RESOLVED_STATUS = ("packaged", "done", "skip")
 OVERVIEW_ANCHOR = "^overviewTable"
 CLEAN_RE = re.compile(r"^###\s+Clean\s*$", re.IGNORECASE)
 
-SECTION_RE = re.compile(r"^##\s+(.+?)\s+[-—]{1,2}\s*Audit\s*$")
+SECTION_RE = re.compile(r"^##\s+(.+?)\s+[-\u2014]{1,2}\s*Audit\s*$")
 SEV_RE = re.compile(r"^###\s+(High|Medium|Low)\s*$", re.IGNORECASE)
 
 
@@ -121,7 +128,26 @@ def parse(lines, start, end):
 def placeholder(rec):
     """A librarian 'no findings this run' filler row, not a real finding."""
     skill = (rec.get("skill") or "").strip()
-    return skill in ("", "-", "—")
+    return skill in ("", "-", "\u2014")
+
+
+def read_status(cell):
+    """Status word for a cell: "" if blank, None if it isn't a recognised status.
+
+    The cell must be a status word or the start of one ("A", "app", "Apply"), optionally
+    followed by a "(note)". Anything else ("ask me", "Y", "apply later") is None, never a
+    guess. `apply` takes no note: "A (only half)" is not a clean approval.
+    """
+    text = (cell or "").strip().strip("`").strip()
+    if not text:
+        return ""
+    m = STATUS_CELL_RE.match(text)
+    if not m:
+        return None
+    word = next((s for s in STATUS_WORDS if s.startswith(m.group(1).lower())), None)
+    if word == "apply" and m.group(2):
+        return None
+    return word
 
 
 def cmd_list(path, lines):
@@ -137,8 +163,11 @@ def cmd_list(path, lines):
         "counts": {s: len([r for r in real if r["severity"] == s]) for s in SEVERITIES},
         "rows": real,
     }
-    approved = [r for r in real if (r.get(STATUS_HEADER) or "").lower() == "apply"]
-    out["approved"] = [r["id"] for r in approved]
+    # `status` stays exactly as typed; `status_read` is how this script understood it.
+    for r in real:
+        r["status_read"] = read_status(r.get(STATUS_HEADER))
+    out["approved"] = [r["id"] for r in real if r["status_read"] == "apply"]
+    out["unrecognized"] = [r["id"] for r in real if r["status_read"] is None]
     json.dump(out, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0 if has_status or not real else 3
@@ -219,11 +248,6 @@ def cmd_mark(path, lines, row_id, status, note):
     return 0
 
 
-def status_word(rec):
-    """`packaged (2026-10-21)` -> `packaged`."""
-    return (rec.get(STATUS_HEADER) or "").strip().split(" ", 1)[0].split("(", 1)[0].lower()
-
-
 def split_skills(cell):
     return [n.strip().strip("`").strip() for n in (cell or "").split(",") if n.strip().strip("`").strip()]
 
@@ -239,7 +263,7 @@ def clean_list(lines, start, end):
         if inside:
             if raw.startswith("#"):
                 break
-            if raw and raw.lower().strip("_*() ") not in ("none", "-", "—"):
+            if raw and raw.lower().strip("_*() ") not in ("none", "-", "\u2014"):
                 names += split_skills(raw)
     return names
 
@@ -256,7 +280,7 @@ def overview_counts(lines):
     open_skills, resolved_skills = set(), set()
     for r in real:
         names = split_skills(r.get("skill"))
-        if status_word(r) in RESOLVED_STATUS:
+        if read_status(r.get(STATUS_HEADER)) in RESOLVED_STATUS:
             resolved_skills.update(names)
         else:
             counts[r["severity"]] += 1
