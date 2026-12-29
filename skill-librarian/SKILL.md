@@ -12,7 +12,7 @@ inlined logic that should reference a shared lib, hardcoded constants that shoul
 
 **This skill is read-only.** It produces a findings report and recommendations. It must never
 edit, move, or delete a skill; fixes are the user's call. The write half is the separate
-`skill-fixer` skill, which applies only the rows the user has marked `apply` in the report's `status`
+`skill-fixer` skill, which applies only the rows the user has marked `apply` (or `A`) in the report's `status`
 column (Step 4).
 
 > **Best run via Cowork** (for vault write access). It can also run in Claude Code if the user
@@ -53,9 +53,15 @@ only the user's skills: entries with `source: plugin`, minus `schedule`, `setup-
 skill count cover the same set:
 
 ```bash
+. "$SKILLS_ROOT/shared-env/scripts/env.sh"
+# Per-session folder: a leftover in shared /tmp can't be deleted and would be audited as current.
+fresh_audit_root() {
+  AUDIT_ROOT="${RUN_TMP:?}/librarian-root"; rm -rf "$AUDIT_ROOT"; mkdir -p "$AUDIT_ROOT"
+  [ -z "$(ls -A "$AUDIT_ROOT")" ] || { echo "$AUDIT_ROOT is not empty after rm, stopping"; exit 1; }
+}
 AUDIT_ROOT="$SKILLS_ROOT"
 if [ -f "$SKILLS_ROOT/manifest.json" ]; then
-  AUDIT_ROOT=/tmp/librarian-root; rm -rf "$AUDIT_ROOT"; mkdir -p "$AUDIT_ROOT"
+  fresh_audit_root
   python3 - "$SKILLS_ROOT" "$AUDIT_ROOT" <<'EOF'
 import json, os, sys
 root, out = sys.argv[1], sys.argv[2]
@@ -68,7 +74,7 @@ elif [ "$(basename "$(dirname "$(dirname "$SKILLS_ROOT")")")" = ".remote-plugins
   # Cowork desktop: every skill is its own plugin, so SKILLS_ROOT holds only shared-env.
   # Gather the user's skills: plugins that ship exactly one skill (multi-skill plugins such as
   # figma and cowork-plugin-management are third-party), minus the usual skip list.
-  AUDIT_ROOT=/tmp/librarian-root; rm -rf "$AUDIT_ROOT"; mkdir -p "$AUDIT_ROOT"
+  fresh_audit_root
   for p in "$(dirname "$(dirname "$SKILLS_ROOT")")"/*/skills; do
     [ "$(ls "$p" | wc -l)" -eq 1 ] || continue
     s="$(ls "$p")"
@@ -390,6 +396,8 @@ collection: Skill Audit
 ^overviewTable
 
 > [!info]- Status key
+> The first letter is enough, in any case: `A`, `S`, `D` (defer), `P`, `F`. Type `done` in full, since `D` means defer.
+>
 > | status | meaning |
 > | ------ | ------- |
 > | *(blank)* | Not reviewed yet. The librarian writes every row this way. |
@@ -443,7 +451,8 @@ below it must stay blank. Content jammed under the anchor silently empties every
 ### The `status` column: always write it empty
 
 `status` is the **first** column of every findings table and this skill always leaves it **blank**.
-It is the user's review checkbox, not a field for this skill to fill in. He marks each row himself:
+It is the user's review checkbox, not a field for this skill to fill in. He marks each row himself.
+The first letter is enough, in any case (`A` for `apply`). `D` means `defer`, so `done` is typed in full:
 
 | value | meaning |
 | ----- | ------- |
@@ -473,7 +482,7 @@ under `^overviewTable` and before the dated `## ... - Audit` heading. Two reason
 Writing it as a `>` callout is a second guard: its lines start with `>`, not `|`, so no parser
 reads them as table rows, and Obsidian still renders the table inside the fold.
 
-The companion `skill-fixer` skill reads this column and works **only** the rows marked `apply`.
+The companion `skill-fixer` skill reads this column and works **only** the rows marked `apply` (or `A`).
 Never pre-fill `apply` on a row, however obvious the fix looks. A blank column is what makes
 "reviewed" distinguishable from "not yet read," and that distinction is the only thing standing
 between a recommendation and an edit to a skill every scheduled run depends on.
@@ -490,7 +499,7 @@ Report briefly:
 - Library root used and how many skills were scanned.
 - Finding counts by severity.
 - The top 3 to 5 highest-impact findings, each as one line (skill → what → fix).
-- A pointer to the full `Skill Audit.md` report, and a reminder that marking rows `apply` in its
+- A pointer to the full `Skill Audit.md` report, and a reminder that marking rows `A` in its
   `status` column is what lets `skill-fixer` act on them.
 
 Lead with the single most important thing to fix. If any `scanner:` critical/high or check-G

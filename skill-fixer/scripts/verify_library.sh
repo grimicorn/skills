@@ -5,8 +5,8 @@
 #                                         [--before OUT.json]
 #
 # Two calls per fix run:
-#   BEFORE any edit:  verify_library.sh "$ROOT" --suppressions "$S" --snapshot /tmp/before.json
-#   AFTER  the edits: verify_library.sh "$ROOT" --suppressions "$S" --before   /tmp/before.json
+#   BEFORE any edit:  verify_library.sh "$ROOT" --suppressions "$S" --snapshot "$RUN/before.json"
+#   AFTER  the edits: verify_library.sh "$ROOT" --suppressions "$S" --before   "$RUN/before.json"
 #
 # Layers:
 #   1. skill-guard   (check_skill.py --all)  -- packaging integrity, must be clean outright
@@ -38,7 +38,12 @@ done
 [ -n "$ROOT" ] || { echo "usage: verify_library.sh <library-root> [--suppressions F] [--snapshot F|--before F]" >&2; exit 2; }
 
 FAIL=0
-SCAN_JSON="${SNAPSHOT:-/tmp/skill-fixer-scan-after.json}"
+# The scan result goes in the run's own folder, never a fixed /tmp name: another session's leftover
+# there can't be overwritten, and its old results would be read as this run's.
+if   [ -n "$SNAPSHOT" ]; then SCAN_JSON="$SNAPSHOT"
+elif [ -n "$BEFORE" ];   then SCAN_JSON="$(dirname "$BEFORE")/scan-after.json"
+else SCAN_JSON="$(mktemp)"; fi
+: > "$SCAN_JSON" || { echo "cannot write $SCAN_JSON, stopping" >&2; exit 2; }
 
 find_script() {
   for c in "$ROOT/$1/scripts/$2" "$HOME/.claude/skills/$1/scripts/$2"; do
@@ -51,7 +56,7 @@ echo "== 1. skill-guard =="
 if GUARD="$(find_script skill-guard check_skill.py)"; then
   python3 "$GUARD" --all "$ROOT" || FAIL=1
 else
-  echo "SKIP: skill-guard not found under $ROOT — integrity NOT verified"
+  echo "SKIP: skill-guard not found under $ROOT: integrity NOT verified"
   FAIL=1
 fi
 
@@ -61,7 +66,7 @@ if SCAN="$(find_script skill-scanner scan.py)"; then
   if [ -n "$SUPPRESSIONS" ] && [ -f "$SUPPRESSIONS" ]; then
     python3 "$SCAN" "$ROOT" --json --suppressions "$SUPPRESSIONS" > "$SCAN_JSON"
   else
-    echo "note: no suppressions file — baselined findings will show as live"
+    echo "note: no suppressions file; baselined findings will show as live"
     python3 "$SCAN" "$ROOT" --json > "$SCAN_JSON"
   fi
   echo "scan JSON: $SCAN_JSON"
@@ -87,9 +92,9 @@ if before_path:
         b = json.load(open(before_path))
         known = {f.get("fingerprint") for f in b.get("findings", [])}
     except Exception as e:
-        print("WARN: could not read snapshot %s (%s) — treating every live finding as new" % (before_path, e))
+        print("WARN: could not read snapshot %s (%s): treating every live finding as new" % (before_path, e))
 else:
-    print("WARN: no --before snapshot — treating every live finding as new")
+    print("WARN: no --before snapshot; treating every live finding as new")
 new = [f for f in live if f.get("fingerprint") not in known]
 carried = len(live) - len(new)
 print("live findings: %d (%d carried over from before the fixes, %d NEW)" % (len(live), carried, len(new)))
@@ -101,7 +106,7 @@ PY
     [ $? -eq 0 ] || FAIL=1
   fi
 else
-  echo "SKIP: skill-scanner not found under $ROOT — malware scan NOT verified"
+  echo "SKIP: skill-scanner not found under $ROOT: malware scan NOT verified"
   FAIL=1
 fi
 
@@ -132,9 +137,9 @@ fi
 echo
 if [ -n "$SNAPSHOT" ]; then
   [ "$FAIL" = "0" ] && echo "SNAPSHOT: taken, library clean going in" \
-                    || echo "SNAPSHOT: taken, but the library ALREADY fails a layer — fix that first"
+                    || echo "SNAPSHOT: taken, but the library ALREADY fails a layer: fix that first"
 else
-  [ "$FAIL" = "0" ] && echo "VERIFY: clean — nothing regressed" \
-                    || echo "VERIFY: FAILED — do not report the fix run as done"
+  [ "$FAIL" = "0" ] && echo "VERIFY: clean, nothing regressed" \
+                    || echo "VERIFY: FAILED; do not report the fix run as done"
 fi
 exit "$FAIL"
